@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Chess with friends</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; min-height: 100vh; font-family: system-ui, sans-serif; background: #161512 url(pieces/background.svg) fixed; color: #e8e6e3; padding: 14px; }
+        main { text-align: center; }
+        [hidden] { display: none !important; }
+        h1 { font-size: 32px; }
+        .card { background: #262421; border-radius: 12px; padding: 14px; margin-bottom: 10px; }
+        input { font-size: 17px; padding: 9px; border-radius: 8px; border: 0; width: 100%; max-width: 250px; text-align: center; margin: 4px; }
+        button { font-size: 17px; padding: 10px 18px; border-radius: 8px; border: 0; margin: 4px; background: #629924; color: #fff; cursor: pointer; }
+        button.quiet { background: #4b4844; }
+        #start button { display: block; width: min(92vw, 340px); margin: 12px auto; font-size: 22px; padding: 20px; }
+        #game { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 16px; }
+        #play { width: min(94vw, max(360px, calc(100vh - 135px)), 900px); }
+        #side { width: 300px; max-width: 94vw; }
+        .name { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; font-size: 18px; padding: 4px; border-radius: 8px; margin: 4px 0; }
+        .name img { width: 36px; height: 36px; }
+        .name.active { background: #3d5a2c; font-weight: 700; }
+        #board { display: grid; grid-template-columns: repeat(8, 1fr); width: 100%; aspect-ratio: 1; container-type: inline-size; }
+        .square { position: relative; border: 0; margin: 0; padding: 0; border-radius: 0; aspect-ratio: 1; display: flex; align-items: center; justify-content: center; background: #f0d9b5; }
+        .square.dark { background: #b58863; }
+        .square img { width: 100%; height: 100%; pointer-events: none; }
+        .square.last { background-image: linear-gradient(rgba(155, 199, 0, .41), rgba(155, 199, 0, .41)); }
+        .square.selected { background-image: linear-gradient(rgba(20, 85, 30, .5), rgba(20, 85, 30, .5)); }
+        .square.check { background-image: radial-gradient(circle, #ff0000 0%, #e70000 30%, transparent 72%); }
+        .square.target::after { content: ''; position: absolute; width: 28%; height: 28%; border-radius: 50%; background: rgba(20, 85, 30, .5); }
+        .square.target.taken::after { width: 100%; height: 100%; background: radial-gradient(circle, transparent 66%, rgba(20, 85, 30, .45) 67%); }
+        select { font-size: 16px; padding: 6px; border-radius: 8px; }
+        .timer { margin-bottom: 8px; }
+        .clock { margin-left: auto; min-width: 74px; padding: 2px 10px; border-radius: 6px; background: #262421; font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+        .clock.low { background: #8b2a2a; }
+        #banned { position: fixed; inset: 0; z-index: 100; background: #000; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; font-size: 28px; gap: 12px; }
+        #banned .skull { font-size: min(50vh, 50vw); line-height: 1; }
+        #banned .until { font-size: 18px; }
+        #history { max-width: 620px; margin: 14px auto 0; }
+        #history .scroll { max-height: max(160px, calc(100vh - 530px)); overflow-y: auto; }
+        #history h2 { margin: 0; font-size: 20px; }
+        tr.won td:nth-child(3) { color: #9fd356; font-weight: 700; }
+        tr.lost td:nth-child(3) { color: #ff8a8a; font-weight: 700; }
+        #leaders { max-width: 520px; margin: 0 auto; }
+        table { width: 100%; border-collapse: collapse; font-size: 18px; }
+        th, td { padding: 7px 6px; border-bottom: 1px solid #3a3733; }
+        td:nth-child(2) { text-align: left; word-break: break-word; }
+        th:nth-child(2) { text-align: left; }
+        tr.you { background: #3d5a2c; font-weight: 700; }
+        #puzzleText { background: #629924; border-radius: 10px; padding: 8px 10px; margin-bottom: 4px; font-size: 21px; font-weight: 700; }
+        #puzzlePanel button { margin-top: 10px; }
+        #board { touch-action: none; user-select: none; }
+        .square.dragging img { opacity: 0; }
+        .ghost { position: fixed; z-index: 10; pointer-events: none; transform: translate(-50%, -50%); }
+        #menu { width: 100%; margin: 0 0 10px; }
+        #bots button { display: flex; align-items: center; gap: 10px; width: 100%; margin: 3px 0; padding: 3px 10px; background: #3a3733; text-align: left; }
+        #bots button:hover { background: #4f6b2e; }
+        #bots img { width: 38px; height: 38px; }
+        #bots .elo { margin-left: auto; color: #b8b5b0; }
+        #bots { max-height: max(300px, calc(100vh - 320px)); overflow-y: auto; }
+        #code { font-size: 30px; letter-spacing: 6px; font-weight: 700; }
+        #link { word-break: break-all; color: #9fc0ff; user-select: all; }
+        #status { font-size: 20px; min-height: 28px; margin-bottom: 6px; }
+        #side h2 { margin: 0 0 8px; font-size: 18px; }
+        #moves { list-style: decimal; margin: 0 0 8px; padding: 0 0 0 34px; max-height: max(180px, calc(100vh - 420px)); overflow-y: auto; text-align: left; font-size: 17px; }
+        #moves li { padding: 3px 0; }
+        #moves span { display: inline-block; width: 50%; padding: 0 4px; border-radius: 4px; }
+        #moves span.newest { background: #3d5a2c; }
+        #promo button { background: #f0d9b5; padding: 4px; }
+        #promo img { width: 48px; height: 48px; display: block; }
+        #error { color: #ffb3b3; min-height: 22px; }
+        small { color: #a5a29d; }
+    </style>
+</head>
+<body>
+<!-- Chess pieces by Colin M.L. Burnett, CC BY-SA 3.0, see pieces/LICENSE.txt -->
+<main>
+    <section id="start">
+        <h1>♞ Chess</h1>
+        <button id="modeOnline">Play online</button>
+        <button id="modeBot">Play with a bot</button>
+        <button id="modePuzzle">🧩 Puzzles</button>
+        <button id="modeLeaders" class="quiet">🏆 Leaderboard</button>
+        <div id="history" class="card">
+            <h2>📜 My games</h2>
+            <p id="gameCount"></p>
+            <div class="scroll">
+                <table>
+                    <thead><tr><th>Date</th><th>Against</th><th>Result</th><th>Elo</th></tr></thead>
+                    <tbody id="gameRows"></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <section id="leaders" hidden>
+        <h1>🏆 Leaderboard</h1>
+        <div class="card">
+            <table>
+                <thead><tr><th>#</th><th>Name</th><th>Elo</th><th>Wins</th><th>Games</th></tr></thead>
+                <tbody id="rows"></tbody>
+            </table>
+            <p id="noLeaders"></p>
+        </div>
+        <button id="leadersBack" class="quiet">☰ Back to menu</button>
+    </section>
+
+    <section id="game" hidden>
+        <div id="play">
+            <div id="puzzleText" aria-live="polite" hidden></div>
+            <div id="top" class="name"></div>
+            <div id="board"></div>
+            <div id="bottom" class="name"></div>
+        </div>
+        <aside id="side">
+            <button id="menu" class="quiet">☰ Back to menu</button>
+            <div id="promo" class="card" hidden>Your pawn becomes a …<br></div>
+
+            <div id="botPanel" class="card">
+                <h2>Choose your opponent</h2>
+                <div class="timer"><label>Timer: <select class="minutes"></select></label></div>
+                <div id="bots"></div>
+                <p><small>Just for fun: these are computer players, not the real people, and their ratings are made up.</small></p>
+            </div>
+
+            <div id="onlinePanel" class="card">
+                <h2>Play with a friend</h2>
+                <p>Your rating: <b id="myElo"></b> Elo<br><small>Win: +16 (+25 against a higher rating) · lose: −5 (−10 against a lower rating)</small></p>
+                <div><input id="name" maxlength="20" placeholder="Your name" aria-label="Your name"></div>
+                <div class="timer"><label>Timer: <select class="minutes"></select></label></div>
+                <div><button id="create">Start a new game</button></div>
+                <p>or join your friend's game</p>
+                <div><input id="joinCode" maxlength="5" placeholder="Code" aria-label="Game code" autocapitalize="characters"></div>
+                <div><button id="join">Join game</button></div>
+            </div>
+
+            <div id="puzzlePanel" class="card" hidden>
+                <h2>🧩 Puzzles</h2>
+                <select id="puzzleKind" aria-label="Kind of puzzle"></select>
+                <button id="hint" class="quiet">Hint</button>
+                <button id="again" class="quiet">Start again</button>
+                <button id="nextPuzzle">Next puzzle</button>
+            </div>
+
+            <div id="invite" class="card" hidden>
+                <div>Tell your friend this code:</div>
+                <div id="code"></div>
+                <p>or send this link:</p>
+                <div id="link"></div>
+                <button id="copy" class="quiet">Copy link</button>
+            </div>
+
+            <div id="gamePanel" class="card" hidden>
+                <div id="status" aria-live="polite"></div>
+                <h2>Moves</h2>
+                <p id="noMoves">No moves yet.</p>
+                <ol id="moves"></ol>
+                <button id="resign" class="quiet">Give up</button>
+                <button id="rematch" hidden>Play again</button>
+            </div>
+
+            <button id="leave" class="quiet">Leave game</button>
+            <div id="error" aria-live="polite"></div>
+        </aside>
+    </section>
+</main>
+<script src="chess-rules.js"></script>
+<script src="chess-bot.js"></script>
+<script src="chess-guard.js"></script>
+<script src="chess-puzzles.js"></script>
+<script src="chess.js"></script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+node_modules/
+*.log
+.env
+.vscode/
+*.code-workspace
+chess-scores.json

@@ -1,0 +1,9 @@
+{
+  "name": "chess",
+  "version": "1.0.0",
+  "description": "Chess with friends, bots and puzzles",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  }
+}

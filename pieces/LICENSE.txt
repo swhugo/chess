@@ -1,0 +1,6 @@
+The chess pieces (the "cburnett" set, also used by Lichess) are by Colin M.L. Burnett,
+from Wikimedia Commons, licensed CC BY-SA 3.0: https://creativecommons.org/licenses/by-sa/3.0/
+
+background.svg is made from the white pieces above (same license).
+
+The season folders (winter, spring, ...) are the pieces above with a decoration added (same license).
