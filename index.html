@@ -30,6 +30,7 @@
         .square.check { background-image: radial-gradient(circle, #ff0000 0%, #e70000 30%, transparent 72%); }
         .square.target::after { content: ''; position: absolute; width: 28%; height: 28%; border-radius: 50%; background: rgba(20, 85, 30, .5); }
         .square.target.taken::after { width: 100%; height: 100%; background: radial-gradient(circle, transparent 66%, rgba(20, 85, 30, .45) 67%); }
+        .onlineCount { font-weight: 700; margin: 8px 0; }
         select { font-size: 16px; padding: 6px; border-radius: 8px; }
         .timer { margin-bottom: 8px; }
         .clock { margin-left: auto; min-width: 74px; padding: 2px 10px; border-radius: 6px; background: #262421; font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -78,7 +79,9 @@
 <main>
     <section id="start">
         <h1>♞ Chess</h1>
-        <button id="modeOnline">Play online</button>
+        <p class="onlineCount" aria-live="polite"></p>
+        <button id="modeRandom">🎲 Online</button>
+        <button id="modeOnline">Play with friend</button>
         <button id="modeBot">Play with a bot</button>
         <button id="modePuzzle">🧩 Puzzles</button>
         <button id="modeLeaders" class="quiet">🏆 Leaderboard</button>
@@ -125,14 +128,18 @@
             </div>
 
             <div id="onlinePanel" class="card">
-                <h2>Play with a friend</h2>
+                <h2 id="onlineTitle">Play online</h2>
+                <p class="onlineCount" aria-live="polite"></p>
                 <p>Your rating: <b id="myElo"></b> Elo<br><small>Win: +16 (+25 against a higher rating) · lose: −5 (−10 against a lower rating)</small></p>
                 <div><input id="name" maxlength="20" placeholder="Your name" aria-label="Your name"></div>
                 <div class="timer"><label>Timer: <select class="minutes"></select></label></div>
-                <div><button id="create">Start a new game</button></div>
+                <div><button id="random">Find a player</button></div>
+                <div id="friendBox">
+                <div><button id="create">Play with friend</button></div>
                 <p>or join your friend's game</p>
                 <div><input id="joinCode" maxlength="5" placeholder="Code" aria-label="Game code" autocapitalize="characters"></div>
                 <div><button id="join">Join game</button></div>
+                </div>
             </div>
 
             <div id="puzzlePanel" class="card" hidden>

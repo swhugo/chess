@@ -69,6 +69,8 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
     const WORD = { k: 'king', q: 'queen', r: 'rook', b: 'bishop', n: 'knight', p: 'pawn' };
 
     let mode = '';       // '' start screen, 'bot' or 'online'
+    let versus = 'friend'; // online: against a 'friend' or a 'random' player
+    let others = null;     // how many other players have the page open (null: not known)
     let me = null;       // { code, token } online, { bot: elo } against the computer
     let botTimer = 0;
     let worker = null;   // the bot thinks in here
@@ -335,6 +337,26 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
         draw();
     });
 
+    // ---------- who is online ----------
+    function showOnline() {
+        const text = others === null ? '' : others === 0 ? 'No one is online right now.' : others === 1 ? '🟢 1 player is online' : `🟢 ${others} players are online`;
+        document.querySelectorAll('.onlineCount').forEach(el => { el.textContent = text; });
+    }
+    async function imHere() {
+        // a forgotten page in the background does not count, a running game does
+        if (document.hidden && !me) return;
+        const before = others;
+        try {
+            others = (await api('online', { id: myId() })).others;
+        } catch (error) {
+            others = null; // no server, for example on GitHub Pages
+        }
+        showOnline();
+        if (before !== others && state && state.open && !(state.names.w && state.names.b)) draw();
+    }
+    setInterval(imHere, 10000);
+    document.addEventListener('visibilitychange', imHere);
+
     // ---------- against the bot: everything happens in this tab ----------
     function startBot(elo, color, minutes = chosenMinutes()) {
         const player = $('name').value.trim() || 'Player';
@@ -378,12 +400,17 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
         me = { code: data.code, token: data.token, change: data.change };
         history.replaceState(null, '', '?game=' + data.code);
         mode = 'online';
+        versus = data.open ? 'random' : 'friend';
         fail('');
         update(data);
         poll();
     }
 
     function leave(text) {
+        // a stranger must not be left waiting: stop looking, or give up the running game
+        if (me && !me.bot && state && state.open && !state.result) {
+            api(state.names.w && state.names.b ? 'resign' : 'cancel', me).catch(() => {});
+        }
         clearTimeout(timer);
         stopBot();
         clearTimeout(puzzleTimer);
@@ -449,6 +476,9 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
         if (!mode) $('modePuzzle').textContent = solvedToday() ? '🧩 Puzzles (today ✔)' : '🧩 Puzzles';
         const s = state || { ...Chess.start(), color: 'w', names: { w: '', b: '' }, elos: { w: 0, b: 0 }, result: '', history: [] };
         const bot = mode === 'bot';
+        $('onlineTitle').textContent = versus === 'random' ? 'Play online' : 'Play with friend';
+        $('random').hidden = versus !== 'random';
+        $('friendBox').hidden = versus !== 'friend';
         const full = !!state && !!(s.names.w && s.names.b);
         const myTurn = full && !s.result && s.turn === s.color;
 
@@ -459,10 +489,11 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
         $('puzzleText').hidden = !solving;
         $('top').hidden = solving;
         $('nextPuzzle').hidden = !puzzle || puzzle.kind === 'daily';
-        $('invite').hidden = !state || full;
+        $('invite').hidden = !state || full || !!s.open;
+        const friend = s.open ? 'Your opponent' : 'Your friend';
         $('code').textContent = s.code || '';
         $('leave').hidden = !state || solving;
-        $('leave').textContent = bot ? 'Other opponent' : 'Leave game';
+        $('leave').textContent = bot ? 'Other opponent' : s.open && !full ? 'Stop looking' : 'Leave game';
 
         const board = $('board');
         board.textContent = '';
@@ -493,7 +524,7 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
         const enemy = s.color === 'w' ? 'b' : 'w';
         [[$('top'), enemy], [$('bottom'), s.color]].forEach(([el, c]) => {
             const mine = c === s.color;
-            let text = s.names[c] ? `${s.names[c]} (${s.elos[c]})` : mine ? ($('name').value.trim() || 'You') : bot ? 'Choose your opponent' : 'Your friend';
+            let text = s.names[c] ? `${s.names[c]} (${s.elos[c]})` : mine ? ($('name').value.trim() || 'You') : bot ? 'Choose your opponent' : s.open || versus === 'random' ? 'Random player' : 'Your friend';
             if (mine && s.names[c]) text += ' – you';
             if (solving) text = s.names[c];
             el.textContent = '';
@@ -515,8 +546,8 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
         const winner = s.winner === s.color ? 'You win! 🎉' : 'You lose.';
         const ends = {
             checkmate: `Checkmate! ${winner}`,
-            cheat: s.winner === s.color ? 'Your friend cheated. You win! 🎉' : 'You cheated.',
-            resign: s.winner === s.color ? 'Your friend gave up. You win! 🎉' : 'You gave up.',
+            cheat: s.winner === s.color ? `${friend} cheated. You win! 🎉` : 'You cheated.',
+            resign: s.winner === s.color ? `${friend} gave up. You win! 🎉` : 'You gave up.',
             time: s.winner === s.color ? 'Time is up. You win! 🎉' : s.winner ? 'Your time is up. You lose.' : 'Time is up: a draw.',
             stalemate: 'Stalemate: a draw.',
             material: 'Draw: not enough pieces to checkmate.',
@@ -525,7 +556,7 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
         };
         const rating = bot || !me ? '' : `Your rating: ${myElo()} (${me.change >= 0 ? '+' : ''}${me.change || 0})`;
         $('status').textContent = s.result ? `${ends[s.result]} ${rating}`
-            : !full ? 'Waiting for your friend to join.'
+            : !full ? (s.open ? `${others === 0 ? 'No one is online right now.' : 'Looking for a player …'} Keep this page open.` : 'Waiting for your friend to join.')
                 : myTurn ? (check >= 0 ? 'Check! Your turn.' : 'Your turn.')
                     : check >= 0 ? 'Check!' : `${s.names[enemy]} is thinking …`;
 
@@ -534,7 +565,7 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
         const rematch = $('rematch');
         rematch.hidden = !s.result;
         rematch.disabled = s.rematch === s.color;
-        rematch.textContent = s.rematch === s.color ? 'Waiting for your friend …' : s.rematch ? 'Your friend wants to play again – yes!' : 'Play again';
+        rematch.textContent = s.rematch === s.color ? `Waiting for ${friend.toLowerCase()} …` : s.rematch ? `${friend} wants to play again – yes!` : 'Play again';
     }
 
     // the list of all moves: number, white, black
@@ -704,11 +735,13 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
         });
     });
     showElo();
-    $('modeOnline').addEventListener('click', () => chooseMode('online'));
+    $('modeOnline').addEventListener('click', () => { versus = 'friend'; chooseMode('online'); });
+    $('modeRandom').addEventListener('click', () => { versus = 'random'; chooseMode('online'); });
     $('modeLeaders').addEventListener('click', showLeaders);
     $('leadersBack').addEventListener('click', () => chooseMode(''));
     $('modeBot').addEventListener('click', () => chooseMode('bot'));
     $('name').addEventListener('input', () => { localStorage.setItem('chessName', $('name').value.trim()); draw(); });
+    $('random').addEventListener('click', () => start('random', { minutes: chosenMinutes() }));
     $('create').addEventListener('click', () => start('create', { minutes: chosenMinutes() }));
     $('join').addEventListener('click', () => {
         const code = $('joinCode').value.trim().toUpperCase();
@@ -746,6 +779,7 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
     draw();
 
     localStorage.removeItem('chessRating'); // the old, unprotected rating
+    imHere();
     guard();
     setInterval(guard, 2000);
     // a ban or a newer rating from the server

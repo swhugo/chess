@@ -56,6 +56,35 @@ const Scores = createScores(players, savePlayer);
         saveRoom(room);
     }
 
+    // a new game with the one who asked for it in the seat "color"
+    function newRoom(body, ip, color, minutes, open) {
+        const now = Date.now();
+        rooms.forEach((room, code) => {
+            if (now - room.used <= IDLE_MS) return;
+            rooms.delete(code);
+            dropRoom(code);
+        });
+        if (rooms.size >= MAX_ROOMS) return [503, { error: 'Too many games right now. Try again later.' }];
+        const room = { code: newCode(), game: Chess.start(), history: [], players: { w: null, b: null }, result: '', winner: '', rematch: '', used: now, open };
+        room.minutes = minutes;
+        room.clock = newClock(minutes);
+        room.players[color] = seat(body, ip);
+        rooms.set(room.code, room);
+        saveRoom(room);
+        return [200, { token: room.players[color].token, ...view(room, color) }];
+    }
+
+    // somebody who waits for a random player with the same timer and is still there
+    function waiting(id, minutes) {
+        const now = Date.now();
+        return [...rooms.values()].find(room => {
+            const there = room.players.w || room.players.b;
+            return room.open && !(room.players.w && room.players.b) && room.minutes === minutes && now - room.used < 15000 && there.id !== id && !Scores.banned(there.id);
+        });
+    }
+
+    const seen = new Map(); // who has the page open: id -> last sign of life
+
     function view(room, color) {
         const g = room.game;
         return {
@@ -63,7 +92,7 @@ const Scores = createScores(players, savePlayer);
             names: { w: room.players.w ? room.players.w.name : '', b: room.players.b ? room.players.b.name : '' },
             history: room.history,
             elos: { w: room.players.w ? room.players.w.elo : 0, b: room.players.b ? room.players.b.elo : 0 },
-            result: room.result, winner: room.winner, rematch: room.rematch, clock: clockNow(room),
+            result: room.result, winner: room.winner, rematch: room.rematch, clock: clockNow(room), open: !!room.open,
             after: room.result ? room.after[color] : null, change: room.result ? room.change[color] : 0
         };
     }
@@ -72,28 +101,31 @@ const Scores = createScores(players, savePlayer);
 
     function action(name, body, ip) {
         const id = cleanId(body.id);
+        // every open page says "I am here"; the answer is how many others are
+        if (name === 'online') {
+            const now = Date.now();
+            if (id) seen.set(id, now);
+            seen.forEach((time, other) => { if (now - time > 25000) seen.delete(other); });
+            return [200, { others: seen.size - (seen.has(id) ? 1 : 0) }];
+        }
         // the page found changed values in the browser
         if (name === 'cheat') return [200, { ban: Scores.ban(id, cleanName(body.name)) }];
         if (name === 'games') return [200, { games: Scores.history(id) }];
-        if (name === 'create' || name === 'join') {
+        if (name === 'create' || name === 'join' || name === 'random') {
             if (!id) return [400, { error: 'Reload the page.' }];
             if (Scores.banned(id)) return refused(Scores.banned(id));
         }
-        if (name === 'create') {
-            const now = Date.now();
-            rooms.forEach((room, code) => {
-                if (now - room.used <= IDLE_MS) return;
-                rooms.delete(code);
-                dropRoom(code);
-            });
-            if (rooms.size >= MAX_ROOMS) return [503, { error: 'Too many games right now. Try again later.' }];
-            const room = { code: newCode(), game: Chess.start(), history: [], players: { w: null, b: null }, result: '', winner: '', rematch: '', used: now };
-            room.minutes = cleanMinutes(body.minutes);
-            room.clock = newClock(room.minutes);
-            room.players.w = seat(body, ip);
-            rooms.set(room.code, room);
+        if (name === 'create') return newRoom(body, ip, 'w', cleanMinutes(body.minutes), false);
+        if (name === 'random') {
+            // a game against a stranger always has a timer, so nobody waits for ever
+            const minutes = cleanMinutes(body.minutes) || 10;
+            const room = waiting(id, minutes);
+            if (!room) return newRoom(body, ip, random(1)[0] % 2 ? 'w' : 'b', minutes, true);
+            const color = room.players.w ? 'b' : 'w';
+            room.used = Date.now();
+            room.players[color] = seat(body, ip);
             saveRoom(room);
-            return [200, { token: room.players.w.token, ...view(room, 'w') }];
+            return [200, { token: room.players[color].token, ...view(room, color) }];
         }
 
         if (name === 'leaders') return [200, Scores.top(id)];
@@ -116,6 +148,14 @@ const Scores = createScores(players, savePlayer);
         if (!color) return [403, { error: 'You are not a player in this game.' }];
         const both = room.players.w && room.players.b;
         if (name === 'state') return [200, view(room, color)];
+        // stopped waiting: the game nobody joined is removed
+        if (name === 'cancel') {
+            if (!both) {
+                rooms.delete(room.code);
+                dropRoom(room.code);
+            }
+            return [200, {}];
+        }
         if (name === 'move') {
             if (!both) return [409, { error: 'Wait for your friend to join.' }];
             if (room.result || room.game.turn !== color) return [409, { error: 'It is not your turn.' }];
