@@ -2,6 +2,7 @@
 // You start at 100. A win gives 16 (25 against a higher rating), a loss takes 5 (10 against a lower
 // rating), a draw changes nothing.
 const Guard = require('./chess-guard');
+const { tidy, sameKey, nameProblem } = require('./chess-names');
 
 const WIN = 16, BIG_WIN = 25, LOSS = 5, BIG_LOSS = 10;
 const cleanId = id => (/^[a-f0-9]{32}$/.test(id) ? id : '');
@@ -9,6 +10,19 @@ const cleanId = id => (/^[a-f0-9]{32}$/.test(id) ? id : '');
 // players: everybody by their secret id; save(id) is called whenever one of them changes
 function createScores(players, save) {
     const known = id => (Object.prototype.hasOwnProperty.call(players, id) ? players[id] : null);
+
+    // ---------- names: nobody can have a rude one or somebody else's ----------
+    const nameOf = id => { const p = known(id); return p && p.name && !nameProblem(p.name) ? p.name : ''; };
+    function claim(id, wanted) {
+        const name = tidy(wanted);
+        const problem = nameProblem(name);
+        if (problem) return { error: problem };
+        if (Object.keys(players).some(other => other !== id && sameKey(players[other].name) === sameKey(name))) return { error: 'Somebody else already has this name.' };
+        const p = known(id) || { elo: 100, games: 0, wins: 0 };
+        players[id] = { ...p, name };
+        save(id);
+        return { name };
+    }
 
     // ---------- bans for cheating: 1 week, then 2, then 3 ----------
     function banned(id) {
@@ -55,7 +69,7 @@ function createScores(players, save) {
             change[c] = after[c] - before;
             if (!me.id) return;
             const old = known(me.id) || { games: 0, wins: 0 };
-            players[me.id] = { ...old, name: me.name, elo: after[c], games: old.games + 1, wins: old.wins + (winner === c ? 1 : 0) };
+            players[me.id] = { ...old, name: nameOf(me.id) || me.name, elo: after[c], games: old.games + 1, wins: old.wins + (winner === c ? 1 : 0) };
             note(me, other, winner, c, how, change[c]);
         });
         return { after, change };
@@ -65,12 +79,12 @@ function createScores(players, save) {
     function top(id) {
         const list = Object.entries(players)
             .filter(([key, p]) => p.games && !banned(key)) // cheaters are not on the list while banned
-            .map(([key, p]) => ({ name: p.name, elo: p.elo, games: p.games, wins: p.wins, you: key === id }))
+            .map(([key, p]) => ({ name: nameOf(key) || 'Player', elo: p.elo, games: p.games, wins: p.wins, you: key === id }))
             .sort((a, b) => b.elo - a.elo || b.wins - a.wins);
         return { players: list.slice(0, 50), you: known(id) ? known(id).elo : null, ban: banned(id) };
     }
 
-    return { known, settle, top, banned, ban, history };
+    return { known, nameOf, claim, settle, top, banned, ban, history };
 }
 
 module.exports = { createScores, cleanId };

@@ -11,7 +11,6 @@ const Scores = createScores(players, savePlayer);
     const IDLE_MS = 24 * 60 * 60 * 1000; // a game nobody looked at for a day is removed
     const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-    const cleanName = name => String(name || '').trim().slice(0, 20) || 'Player';
     const random = count => Array.from(crypto.getRandomValues(new Uint8Array(count)));
     const newToken = () => random(16).map(n => n.toString(16).padStart(2, '0')).join('');
 
@@ -44,7 +43,7 @@ const Scores = createScores(players, savePlayer);
     function seat(body, ip) {
         const id = cleanId(body.id);
         const old = Scores.known(id);
-        return { id, ip, name: cleanName(body.name), elo: old ? old.elo : 100, token: newToken() };
+        return { id, ip, name: Scores.nameOf(id) || 'Player', elo: old ? old.elo : 100, token: newToken() };
     }
     function checkTime(room) {
         const turn = room.game.turn;
@@ -93,6 +92,7 @@ const Scores = createScores(players, savePlayer);
             history: room.history,
             elos: { w: room.players.w ? room.players.w.elo : 0, b: room.players.b ? room.players.b.elo : 0 },
             result: room.result, winner: room.winner, rematch: room.rematch, clock: clockNow(room), open: !!room.open,
+            draw: room.draw || '', asked: !!room.asked && room.asked[color] === room.history.length,
             after: room.result ? room.after[color] : null, change: room.result ? room.change[color] : 0
         };
     }
@@ -108,9 +108,28 @@ const Scores = createScores(players, savePlayer);
             seen.forEach((time, other) => { if (now - time > 25000) seen.delete(other); });
             return [200, { others: seen.size - (seen.has(id) ? 1 : 0) }];
         }
+        // a running game of this player, to go back to it after leaving the page
+        if (name === 'mine') {
+            const seatOf = room => ['w', 'b'].find(c => room.players[c] && room.players[c].id === id);
+            const mine = [...rooms.values()].filter(room => {
+                checkTime(room);
+                // a stranger is not looked for any more once the page is gone
+                return id && !room.result && seatOf(room) && !(room.open && !(room.players.w && room.players.b));
+            }).sort((a, b) => b.used - a.used)[0];
+            if (!mine) return [200, {}];
+            const other = mine.players[seatOf(mine) === 'w' ? 'b' : 'w'];
+            return [200, { code: mine.code, opponent: other ? other.name : '' }];
+        }
+        // without a name in the request: what am I called? With one: I want to be called that
+        if (name === 'name') {
+            if (!id) return [400, { error: 'Reload the page.' }];
+            if (body.name === undefined) return [200, { name: Scores.nameOf(id) }];
+            const answer = Scores.claim(id, body.name);
+            return [answer.error ? 409 : 200, answer];
+        }
         // the page found changed values in the browser
-        if (name === 'cheat') return [200, { ban: Scores.ban(id, cleanName(body.name)) }];
-        if (name === 'games') return [200, { games: Scores.history(id) }];
+        if (name === 'cheat') return [200, { ban: Scores.ban(id, Scores.nameOf(id) || 'Player') }];
+        if (name === 'games') return [200, { games: Scores.history(id), elo: Scores.known(id) ? Scores.known(id).elo : 100 }];
         if (name === 'create' || name === 'join' || name === 'random') {
             if (!id) return [400, { error: 'Reload the page.' }];
             if (Scores.banned(id)) return refused(Scores.banned(id));
@@ -138,6 +157,9 @@ const Scores = createScores(players, savePlayer);
 
         if (name === 'join') {
             if (color) return [200, { token: body.token, ...view(room, color) }];
+            // the same player in a new tab (or after closing the page) gets the old seat back
+            const own = ['w', 'b'].find(c => room.players[c] && room.players[c].id === id);
+            if (own) return [200, { token: room.players[own].token, ...view(room, own) }];
             const free = ['w', 'b'].find(c => !room.players[c]);
             if (!free) return [409, { error: 'This game is already full.' }];
             room.players[free] = seat(body, ip);
@@ -173,11 +195,31 @@ const Scores = createScores(players, savePlayer);
             }
             room.clock = clockNow(room);
             room.since = Date.now();
+            if (room.draw !== color) room.draw = ''; // moving on says no to an offer
             room.history.push(Chess.notation(room.game, body.from, body.to, body.promo));
             room.game = next;
             room.result = Chess.result(next);
             room.winner = room.result === 'checkmate' ? color : '';
             if (room.result) finish(room);
+            saveRoom(room);
+            return [200, view(room, color)];
+        }
+        // a draw needs both: one offers, the other one accepts
+        if (name === 'draw') {
+            if (!both || room.result) return [200, view(room, color)];
+            const offered = room.draw && room.draw !== color;
+            if (offered && body.answer !== 'decline') {
+                room.clock = clockNow(room);
+                room.result = 'agreed';
+                room.winner = room.draw = '';
+                finish(room);
+            } else if (offered) {
+                room.draw = '';
+            } else if (body.answer === 'offer' && (room.asked || {})[color] !== room.history.length) {
+                // only one offer per move, so nobody can nag
+                room.draw = color;
+                room.asked = { ...room.asked, [color]: room.history.length };
+            }
             saveRoom(room);
             return [200, view(room, color)];
         }
@@ -200,7 +242,8 @@ const Scores = createScores(players, savePlayer);
                 room.game = Chess.start();
                 room.history = [];
                 room.clock = newClock(room.minutes);
-                room.result = room.winner = room.rematch = '';
+                room.result = room.winner = room.rematch = room.draw = '';
+            room.asked = null;
                 saveRoom(room);
                 return [200, view(room, color === 'w' ? 'b' : 'w')];
             }

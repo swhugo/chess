@@ -138,7 +138,7 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
         return value === null ? 100 : Number(value);
     };
     const saveElo = elo => { localStorage.setItem('chessElo', ChessGuard.sign(String(elo))); showElo(); };
-    const showElo = () => { $('myElo').textContent = myElo(); };
+    const showElo = () => { $('myElo').textContent = $('menuElo').textContent = myElo(); };
     const myId = () => {
         let id = localStorage.getItem('chessId');
         if (!id) {
@@ -172,7 +172,7 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
         if (ban.until > Date.now()) return;
         const strikes = ban.strikes + 1;
         applyBan({ until: Date.now() + ChessGuard.banTime(strikes), strikes });
-        api('cheat', { id: myId(), name: localStorage.getItem('chessName') || '' }).then(data => applyBan(data.ban)).catch(() => {});
+        api('cheat', { id: myId() }).then(data => applyBan(data.ban)).catch(() => {});
     }
     function guard() {
         let broken = false;
@@ -234,6 +234,103 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
         }
     }
 
+    // ---------- your name: the server says if it is free and nice ----------
+    const myName = () => localStorage.getItem('chessName') || '';
+    function keepName(name) {
+        if (name) localStorage.setItem('chessName', name);
+        else localStorage.removeItem('chessName');
+        $('name').value = name;
+        draw();
+    }
+    const nameMessage = (text, bad) => { $('nameMsg').textContent = text; $('nameMsg').className = bad ? 'bad' : ''; };
+    // a name from before there were rules must pass them too
+    async function checkName() {
+        const stored = myName();
+        $('name').value = stored;
+        try {
+            const data = await api('name', stored ? { id: myId(), name: stored } : { id: myId() });
+            keepName(data.name);
+        } catch (error) {
+            if (error.status === 409) keepName('');
+        }
+    }
+
+    // ---------- your page: name and a diagram of your Elo ----------
+    let cameFrom = '';
+    async function showMe(from) {
+        cameFrom = from;
+        chooseMode('me');
+        $('name').value = myName();
+        nameMessage('');
+        $('chart').textContent = $('chartTip').textContent = '';
+        $('chartNote').textContent = 'Loading …';
+        try {
+            const data = await api('games', { id: myId() });
+            saveElo(data.elo);
+            drawChart(data.games.slice().reverse(), data.elo);
+        } catch (error) {
+            $('chartNote').textContent = message(error);
+        }
+    }
+    // games: oldest first; each one knows how much it changed the Elo, so we count back from today
+    function drawChart(games, elo) {
+        if (!games.length) {
+            $('chartNote').textContent = `Your Elo is ${elo}. Play online against a person to see how it goes up and down.`;
+            return;
+        }
+        const values = [elo - games.reduce((sum, game) => sum + game.change, 0)];
+        games.forEach(game => values.push(values[values.length - 1] + game.change));
+        $('chartNote').textContent = `Your Elo is ${elo}. ${games.length === 1 ? 'Your last online game.' : `Your last ${games.length} online games.`}`;
+
+        const W = 400, H = 210, LEFT = 38, RIGHT = 40, TOP = 12, BOTTOM = 28;
+        const low = Math.min(...values), high = Math.max(...values);
+        const step = [10, 20, 50, 100, 200, 500, 1000].find(s => (high - low) / s <= 3) || 2000;
+        const min = Math.max(0, Math.floor((low - 1) / step) * step), max = Math.ceil((high + 1) / step) * step;
+        const x = i => LEFT + i * (W - LEFT - RIGHT) / (values.length - 1);
+        const y = v => TOP + (max - v) * (H - TOP - BOTTOM) / (max - min);
+        const add = (tag, attributes, text) => {
+            const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+            Object.entries(attributes).forEach(([key, value]) => el.setAttribute(key, value));
+            if (text !== undefined) el.textContent = text;
+            svg.appendChild(el);
+            return el;
+        };
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+        svg.setAttribute('role', 'img');
+        svg.setAttribute('aria-label', `Your Elo went from ${values[0]} to ${elo}. The lowest was ${low} and the highest ${high}.`);
+        for (let v = min; v <= max; v += step) {
+            add('line', { x1: LEFT, x2: W - RIGHT, y1: y(v), y2: y(v), stroke: '#3a3733' });
+            add('text', { x: LEFT - 6, y: y(v) + 4, 'text-anchor': 'end' }, v);
+        }
+        add('text', { x: LEFT, y: H - 8 }, 'older');
+        add('text', { x: W - RIGHT, y: H - 8, 'text-anchor': 'end' }, 'newest game');
+        add('polyline', { points: values.map((v, i) => x(i) + ',' + y(v)).join(' '), fill: 'none', stroke: '#629924', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' });
+        const cross = add('line', { y1: TOP, y2: H - BOTTOM, stroke: '#a5a29d', visibility: 'hidden' });
+        const dot = { r: 5, fill: '#629924', stroke: '#262421', 'stroke-width': 2 };
+        add('circle', { ...dot, cx: x(values.length - 1), cy: y(elo) });
+        add('text', { x: W - RIGHT + 9, y: y(elo) + 4, class: 'now' }, elo);
+        const marker = add('circle', { ...dot, visibility: 'hidden' });
+
+        // point at the diagram to see one game
+        const point = event => {
+            const box = svg.getBoundingClientRect();
+            const at = (event.clientX - box.left) * W / box.width;
+            const i = Math.max(0, Math.min(values.length - 1, Math.round((at - LEFT) / (x(1) - LEFT))));
+            [['x1', x(i)], ['x2', x(i)]].forEach(([key, value]) => cross.setAttribute(key, value));
+            marker.setAttribute('cx', x(i));
+            marker.setAttribute('cy', y(values[i]));
+            [cross, marker].forEach(el => el.setAttribute('visibility', 'visible'));
+            const game = games[i - 1];
+            $('chartTip').textContent = game
+                ? `Elo ${values[i]} (${game.change >= 0 ? '+' : ''}${game.change}) · ${new Date(game.when).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} against ${game.opponent}`
+                : `Elo ${values[0]} at the start`;
+        };
+        svg.addEventListener('pointermove', point);
+        svg.addEventListener('pointerdown', point);
+        $('chart').appendChild(svg);
+    }
+
     // ---------- your games: online ones are kept on the server, bot games in this browser ----------
     const botGames = () => { try { return JSON.parse(localStorage.getItem('chessGames')) || []; } catch (error) { return []; } };
     function noteBotGame(data) {
@@ -241,7 +338,7 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
         const game = { when: Date.now(), opponent: ChessBot.botFor(me.bot).name + ' (bot)', result, how: data.result };
         localStorage.setItem('chessGames', JSON.stringify([game, ...botGames()].slice(0, 100)));
     }
-    const HOW = { checkmate: 'checkmate', resign: 'gave up', time: 'time', cheat: 'cheating', stalemate: 'stalemate', material: 'too few pieces', fifty: '50 moves', repetition: 'repetition' };
+    const HOW = { checkmate: 'checkmate', agreed: 'agreed', resign: 'resigned', time: 'time', cheat: 'cheating', stalemate: 'stalemate', material: 'too few pieces', fifty: '50 moves', repetition: 'repetition' };
     async function showGames() {
         $('gameRows').textContent = '';
         $('gameCount').textContent = 'Loading …';
@@ -309,7 +406,9 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
         puzzle.done++;
         if (ChessPuzzles.solved(puzzle.list, after, puzzle.done)) {
             if (puzzle.kind === 'daily') localStorage.setItem('chessDaily', today());
-            return say(puzzle.kind === 'daily' ? 'Solved! 🎉 Come back tomorrow for a new one.' : 'Solved! 🎉');
+            const solvedBefore = Number(localStorage.getItem('chessSolved:' + today())) || 0;
+            localStorage.setItem('chessSolved:' + today(), solvedBefore + 1);
+            return say(`Solved! 🎉 That is ${solvedBefore + 1} today. Press "Next puzzle" for more!`);
         }
         say('Good move! 👍');
         later(600, () => {
@@ -324,6 +423,8 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
     $('puzzleKind').addEventListener('change', () => openPuzzle($('puzzleKind').value));
     $('again').addEventListener('click', () => openPuzzle(puzzle.kind));
     $('nextPuzzle').addEventListener('click', () => {
+        // after the daily puzzle it goes on with as many "mate in 2" as you like
+        if (puzzle.kind === 'daily') return openPuzzle('mate2');
         localStorage.setItem('chessPuzzleAt', JSON.stringify({ ...places(), [puzzle.kind]: puzzle.index + 1 }));
         openPuzzle(puzzle.kind);
     });
@@ -341,6 +442,8 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
     function showOnline() {
         const text = others === null ? '' : others === 0 ? 'No one is online right now.' : others === 1 ? '🟢 1 player is online' : `🟢 ${others} players are online`;
         document.querySelectorAll('.onlineCount').forEach(el => { el.textContent = text; });
+        // on the first page it is a button of its own, which also says if the server can't be reached
+        $('onlineButton').textContent = text || '⚪ Cannot see who is online (no connection)';
     }
     async function imHere() {
         // a forgotten page in the background does not count, a running game does
@@ -355,17 +458,99 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
         if (before !== others && state && state.open && !(state.names.w && state.names.b)) draw();
     }
     setInterval(imHere, 10000);
+    $('onlineButton').addEventListener('click', () => { $('onlineButton').textContent = 'Checking who is online …'; setTimeout(imHere, 400); });
     document.addEventListener('visibilitychange', imHere);
+
+    // ---------- a game you left: the menu offers the way back ----------
+    async function showResume() {
+        const button = $('resume');
+        let game = {};
+        try {
+            game = await api('mine', { id: myId() });
+        } catch (error) { /* no server */ }
+        button.hidden = !game.code;
+        button.dataset.code = game.code || '';
+        button.textContent = game.opponent ? `▶ Go back to your game with ${game.opponent}` : '▶ Go back to your game';
+    }
+    $('resume').addEventListener('click', () => start('join', { code: $('resume').dataset.code }));
+
+    // ---------- how the pieces move ----------
+    const LESSONS = {
+        k: ['King', 'The king moves one square in any direction. Special move, castling: the king goes two squares towards a rook and the rook jumps over it. Only if both never moved, nothing is in between and the king is not attacked on the way.'],
+        q: ['Queen', 'The queen goes as far as she likes: straight or diagonally. She is the strongest piece.'],
+        r: ['Rook', 'The rook goes as far as it likes in a straight line: up, down, left or right.'],
+        b: ['Bishop', 'The bishop goes as far as it likes diagonally. It always stays on the same colour.'],
+        n: ['Knight', 'The knight moves in an L: two squares one way, then one to the side. It is the only piece that can jump over others.'],
+        p: ['Pawn', 'The pawn goes one square forward, from its start also two. It takes pieces diagonally. At the other end it becomes a queen, rook, bishop or knight. Special move, en passant: it may take a pawn that just went two squares past it.']
+    };
+    let lesson = null; // { type, board, at }
+    function showLesson(type) {
+        const board = Array(64).fill('');
+        const at = type === 'p' ? 52 : 35;
+        board[at] = type.toUpperCase();
+        if (type === 'p') board[43] = board[45] = 'p'; // something to take
+        lesson = { type, board, at };
+        drawLesson();
+    }
+    function drawLesson() {
+        const { type, board, at } = lesson;
+        $('learnText').textContent = LESSONS[type][1];
+        document.querySelectorAll('#learnPieces button').forEach(b => b.classList.toggle('on', b.dataset.type === type));
+        const moves = Chess.pseudo({ board, turn: 'w', castle: '', ep: -1 }, at);
+        const box = $('learnBoard');
+        box.textContent = '';
+        board.forEach((piece, sq) => {
+            const cell = document.createElement('button');
+            cell.type = 'button';
+            cell.className = 'square';
+            if ((Math.floor(sq / 8) + sq) % 2) cell.classList.add('dark');
+            if (sq === at) cell.classList.add('selected');
+            if (moves.some(m => m.to === sq)) cell.classList.add('target', ...(piece ? ['taken'] : []));
+            cell.setAttribute('aria-label', 'abcdefgh'[sq % 8] + (8 - Math.floor(sq / 8)));
+            if (piece) cell.appendChild(pieceImage(Chess.colorOf(piece), piece.toLowerCase()));
+            cell.addEventListener('click', () => {
+                if (!moves.some(m => m.to === sq)) return;
+                board[sq] = board[at];
+                board[at] = '';
+                lesson.at = sq;
+                // a pawn at the end has nowhere to go: it starts again
+                if (type === 'p' && sq < 8) return showLesson('p');
+                drawLesson();
+            });
+            box.appendChild(cell);
+        });
+    }
+    Object.entries(LESSONS).forEach(([type, [name]]) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.type = type;
+        button.textContent = name;
+        button.addEventListener('click', () => showLesson(type));
+        $('learnPieces').appendChild(button);
+    });
+    $('modeLearn').addEventListener('click', () => { chooseMode('learn'); showLesson('k'); });
+    $('learnBack').addEventListener('click', () => chooseMode(''));
 
     // ---------- against the bot: everything happens in this tab ----------
     function startBot(elo, color, minutes = chosenMinutes()) {
-        const player = $('name').value.trim() || 'Player';
-        localStorage.setItem('chessName', $('name').value.trim());
+        const player = myName() || 'Player';
         const other = color === 'w' ? 'b' : 'w';
         me = { bot: elo, minutes };
         history.replaceState(null, '', location.pathname);
         fail('');
         showBot({ ...Chess.start(), code: '', color, names: { [color]: player, [other]: ChessBot.botFor(elo).name }, history: [], elos: { [color]: myElo(), [other]: elo }, result: '', winner: '', rematch: '', clock: minutes ? { w: minutes * 60000, b: minutes * 60000 } : null });
+    }
+
+    // a bot takes a draw after some moves if it is not ahead
+    function botDraw() {
+        const value = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+        const lead = state.board.reduce((sum, p) => (p ? sum + value[p.toLowerCase()] * (Chess.colorOf(p) === state.color ? -1 : 1) : sum), 0);
+        if (state.history.length >= 20 && lead <= 0) {
+            return showBot({ ...state, clock: state.clock && { w: left('w'), b: left('b') }, result: 'agreed', winner: '' });
+        }
+        state.asked = true;
+        remember();
+        draw();
     }
 
     function showBot(data) {
@@ -393,7 +578,7 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
         const next = Chess.play(state, from, to, promo);
         const result = Chess.result(next);
         const history = [...(state.history || []), Chess.notation(state, from, to, promo)];
-        showBot({ ...state, ...next, clock, history, result, winner: result === 'checkmate' ? color : '' });
+        showBot({ ...state, ...next, asked: false, clock, history, result, winner: result === 'checkmate' ? color : '' });
     }
 
     function enter(data) {
@@ -451,7 +636,7 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
     }
 
     function update(data) {
-        const next = JSON.stringify([data.board, data.turn, data.color, data.names, data.result, data.rematch]);
+        const next = JSON.stringify([data.board, data.turn, data.color, data.names, data.result, data.rematch, data.draw, data.asked]);
         if (data.clock) clockAt = performance.now();
         if (next === shown) {
             state.clock = data.clock;
@@ -470,7 +655,16 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
     function draw() {
         $('start').hidden = !!mode;
         $('leaders').hidden = mode !== 'leaders';
-        if (!mode) showGames(); // the menu always shows your games
+        $('learn').hidden = mode !== 'learn';
+        $('me').hidden = mode !== 'me';
+        $('playingAs').textContent = myName() || 'Player';
+        if (!mode) {
+            showGames(); // the menu always shows your games
+            showResume();
+            showElo();
+            // the server knows best, for example after a game that ended while you were away
+            api('leaders', { id: myId() }).then(data => { if (data.you !== null) saveElo(data.you); }).catch(() => {});
+        }
         $('game').hidden = mode !== 'bot' && mode !== 'online' && mode !== 'puzzle';
         const solving = mode === 'puzzle';
         if (!mode) $('modePuzzle').textContent = solvedToday() ? '🧩 Puzzles (today ✔)' : '🧩 Puzzles';
@@ -488,7 +682,6 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
         $('puzzlePanel').hidden = !solving;
         $('puzzleText').hidden = !solving;
         $('top').hidden = solving;
-        $('nextPuzzle').hidden = !puzzle || puzzle.kind === 'daily';
         $('invite').hidden = !state || full || !!s.open;
         const friend = s.open ? 'Your opponent' : 'Your friend';
         $('code').textContent = s.code || '';
@@ -498,6 +691,7 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
         const board = $('board');
         board.textContent = '';
         const check = Chess.inCheck(s.board, s.turn) ? s.board.indexOf(s.turn === 'w' ? 'K' : 'k') : -1;
+        const showMoves = myElo() <= 300; // above 300 Elo you have to know the moves yourself
         for (let i = 0; i < 64; i++) {
             const sq = s.color === 'w' ? i : 63 - i; // black sees the board from the other side
             const piece = s.board[sq];
@@ -510,7 +704,7 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
             if (drag && drag.ghost && drag.from === sq) cell.classList.add('dragging');
             cell.dataset.sq = sq;
             if (sq === check) cell.classList.add('check');
-            const target = targets.find(m => m.to === sq);
+            const target = showMoves && targets.find(m => m.to === sq);
             if (target) cell.classList.add('target');
             if (target && (piece || target.enPassant)) cell.classList.add('taken');
             const name = 'abcdefgh'[sq % 8] + (8 - Math.floor(sq / 8));
@@ -524,7 +718,7 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
         const enemy = s.color === 'w' ? 'b' : 'w';
         [[$('top'), enemy], [$('bottom'), s.color]].forEach(([el, c]) => {
             const mine = c === s.color;
-            let text = s.names[c] ? `${s.names[c]} (${s.elos[c]})` : mine ? ($('name').value.trim() || 'You') : bot ? 'Choose your opponent' : s.open || versus === 'random' ? 'Random player' : 'Your friend';
+            let text = s.names[c] ? `${s.names[c]} (${s.elos[c]})` : mine ? (myName() || 'You') : bot ? 'Choose your opponent' : s.open || versus === 'random' ? 'Random player' : 'Your friend';
             if (mine && s.names[c]) text += ' – you';
             if (solving) text = s.names[c];
             el.textContent = '';
@@ -547,8 +741,9 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
         const ends = {
             checkmate: `Checkmate! ${winner}`,
             cheat: s.winner === s.color ? `${friend} cheated. You win! 🎉` : 'You cheated.',
-            resign: s.winner === s.color ? `${friend} gave up. You win! 🎉` : 'You gave up.',
+            resign: s.winner === s.color ? `${friend} resigned. You win! 🎉` : 'You resigned.',
             time: s.winner === s.color ? 'Time is up. You win! 🎉' : s.winner ? 'Your time is up. You lose.' : 'Time is up: a draw.',
+            agreed: 'You agreed on a draw.',
             stalemate: 'Stalemate: a draw.',
             material: 'Draw: not enough pieces to checkmate.',
             fifty: 'Draw: 50 moves without a capture or a pawn move.',
@@ -562,6 +757,13 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
 
         drawMoves(s.history || []);
         $('resign').hidden = !full || !!s.result;
+        const offered = !!s.draw && s.draw !== s.color;
+        $('drawBox').hidden = !offered || !!s.result;
+        $('drawText').textContent = `${friend} offers a draw.`;
+        const offer = $('draw');
+        offer.hidden = !full || !!s.result || offered;
+        offer.disabled = !!s.asked || s.draw === s.color;
+        offer.textContent = s.draw === s.color ? 'Draw offered …' : !s.asked ? '🤝 Offer draw' : bot ? 'The bot says no' : 'No draw';
         const rematch = $('rematch');
         rematch.hidden = !s.result;
         rematch.disabled = s.rematch === s.color;
@@ -676,6 +878,7 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
         if (me.bot) {
             const enemy = state.color === 'w' ? 'b' : 'w';
             if (name === 'resign') showBot({ ...state, clock: state.clock && { w: left('w'), b: left('b') }, result: 'resign', winner: enemy });
+            if (name === 'draw' && !state.result) botDraw();
             if (name === 'rematch') startBot(me.bot, enemy, me.minutes); // next game with the other colour
             return;
         }
@@ -693,10 +896,8 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
 
     async function start(name, body) {
         fail('');
-        const player = $('name').value.trim();
-        localStorage.setItem('chessName', player);
         try {
-            enter(await api(name, { ...body, id: myId(), name: player }));
+            enter(await api(name, { ...body, id: myId() }));
         } catch (error) {
             fail(message(error));
         }
@@ -740,7 +941,21 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
     $('modeLeaders').addEventListener('click', showLeaders);
     $('leadersBack').addEventListener('click', () => chooseMode(''));
     $('modeBot').addEventListener('click', () => chooseMode('bot'));
-    $('name').addEventListener('input', () => { localStorage.setItem('chessName', $('name').value.trim()); draw(); });
+    $('modeMe').addEventListener('click', () => showMe(''));
+    $('changeName').addEventListener('click', () => showMe('online'));
+    $('meBack').addEventListener('click', () => chooseMode(cameFrom));
+    $('nameForm').addEventListener('submit', async event => {
+        event.preventDefault();
+        const wanted = $('name').value.trim();
+        if (!wanted) return nameMessage('Type a name first.', true);
+        try {
+            const data = await api('name', { id: myId(), name: wanted });
+            keepName(data.name);
+            nameMessage('Saved ✔ You are now ' + data.name + '.');
+        } catch (error) {
+            nameMessage(message(error), true);
+        }
+    });
     $('random').addEventListener('click', () => start('random', { minutes: chosenMinutes() }));
     $('create').addEventListener('click', () => start('create', { minutes: chosenMinutes() }));
     $('join').addEventListener('click', () => {
@@ -753,7 +968,10 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
         if (!navigator.clipboard) return fail('Press on the link to mark it, then copy it.');
         navigator.clipboard.writeText(inviteLink()).then(() => { $('copy').textContent = 'Copied ✔'; });
     });
-    $('resign').addEventListener('click', () => { if (confirm('Do you really want to give up?')) act('resign'); });
+    $('resign').addEventListener('click', () => { if (confirm('Do you really want to resign?')) act('resign'); });
+    $('draw').addEventListener('click', () => act('draw', { answer: 'offer' }));
+    $('accept').addEventListener('click', () => act('draw', { answer: 'accept' }));
+    $('decline').addEventListener('click', () => act('draw', { answer: 'decline' }));
     $('rematch').addEventListener('click', () => act('rematch'));
     const mayLeave = () => mode === 'puzzle' || !state || !!state.result || !(state.names.w && state.names.b) || confirm('Leave this game?');
     $('leave').addEventListener('click', () => { if (mayLeave()) leave(''); });
@@ -763,7 +981,6 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
         leave('');
     });
 
-    $('name').value = localStorage.getItem('chessName') || '';
     const invited = new URLSearchParams(location.search).get('game');
     const saved = JSON.parse(sessionStorage.getItem('chess') || 'null');
     if (saved && saved.bot && saved.data.elos && !invited) {
@@ -779,6 +996,7 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
     draw();
 
     localStorage.removeItem('chessRating'); // the old, unprotected rating
+    checkName();
     imHere();
     guard();
     setInterval(guard, 2000);

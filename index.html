@@ -14,7 +14,14 @@
         input { font-size: 17px; padding: 9px; border-radius: 8px; border: 0; width: 100%; max-width: 250px; text-align: center; margin: 4px; }
         button { font-size: 17px; padding: 10px 18px; border-radius: 8px; border: 0; margin: 4px; background: #629924; color: #fff; cursor: pointer; }
         button.quiet { background: #4b4844; }
-        #start button { display: block; width: min(92vw, 340px); margin: 12px auto; font-size: 22px; padding: 20px; }
+        #start h2 { font-size: 16px; color: #b8b5b0; margin: 14px 0 8px; }
+        .menuGrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: min(100%, 460px); margin: 0 auto; }
+        .menuGrid.more { grid-template-columns: repeat(3, 1fr); }
+        #start button { margin: 0; font-size: 20px; padding: 20px 8px; }
+        #start .more button { font-size: 16px; padding: 14px 6px; }
+        #start #onlineButton { display: block; width: min(100%, 460px); margin: 10px auto 0; padding: 14px; border: 2px solid #629924; }
+        #start #resume { display: block; width: min(100%, 460px); margin: 10px auto 0; }
+        #start #history { margin-top: 18px; }
         #game { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 16px; }
         #play { width: min(94vw, max(360px, calc(100vh - 135px)), 900px); }
         #side { width: 300px; max-width: 94vw; }
@@ -31,6 +38,23 @@
         .square.target::after { content: ''; position: absolute; width: 28%; height: 28%; border-radius: 50%; background: rgba(20, 85, 30, .5); }
         .square.target.taken::after { width: 100%; height: 100%; background: radial-gradient(circle, transparent 66%, rgba(20, 85, 30, .45) 67%); }
         .onlineCount { font-weight: 700; margin: 8px 0; }
+        #eloBox { display: inline-block; font-size: 22px; padding: 8px 20px; border-radius: 10px; background: #262421; }
+        #eloBox b { font-size: 30px; color: #ffd700; }
+        #resume { background: #c77700; }
+        #learn { max-width: 560px; margin: 0 auto; }
+        #learnPieces button { background: #4b4844; }
+        #learnPieces button.on { background: #629924; }
+        #learnText { background: #262421; border-radius: 10px; padding: 12px; font-size: 18px; min-height: 76px; }
+        #learnBoard { display: grid; grid-template-columns: repeat(8, 1fr); width: min(100%, max(280px, calc(100vh - 380px))); margin: 0 auto; }
+        #me { max-width: 520px; margin: 0 auto; }
+        #me .card { margin-bottom: 14px; }
+        #me h2 { margin: 0; font-size: 20px; }
+        #nameMsg { min-height: 22px; margin: 8px 0; }
+        #nameMsg.bad { color: #ff8a8a; }
+        #chart svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+        #chart text { fill: #a5a29d; font-size: 13px; }
+        #chart text.now { fill: #fff; font-weight: 700; }
+        #chartTip { min-height: 22px; margin: 6px 0 0; }
         select { font-size: 16px; padding: 6px; border-radius: 8px; }
         .timer { margin-bottom: 8px; }
         .clock { margin-left: auto; min-width: 74px; padding: 2px 10px; border-radius: 6px; background: #262421; font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -79,12 +103,22 @@
 <main>
     <section id="start">
         <h1>♞ Chess</h1>
-        <p class="onlineCount" aria-live="polite"></p>
-        <button id="modeRandom">🎲 Online</button>
-        <button id="modeOnline">Play with friend</button>
-        <button id="modeBot">Play with a bot</button>
-        <button id="modePuzzle">🧩 Puzzles</button>
-        <button id="modeLeaders" class="quiet">🏆 Leaderboard</button>
+        <div id="eloBox">⭐ Your Elo: <b id="menuElo">100</b></div>
+        <button id="onlineButton" class="quiet" aria-live="polite">Checking who is online …</button>
+        <button id="resume" hidden></button>
+        <h2>Play</h2>
+        <div class="menuGrid">
+            <button id="modeRandom">🎲 Online</button>
+            <button id="modeOnline">👥 Play with friend</button>
+            <button id="modeBot">♟️ Play with a bot</button>
+            <button id="modePuzzle">🧩 Puzzles</button>
+        </div>
+        <h2>More</h2>
+        <div class="menuGrid more">
+            <button id="modeMe" class="quiet">👤 My name and Elo</button>
+            <button id="modeLearn" class="quiet">📖 How the pieces move</button>
+            <button id="modeLeaders" class="quiet">🏆 Leaderboard</button>
+        </div>
         <div id="history" class="card">
             <h2>📜 My games</h2>
             <p id="gameCount"></p>
@@ -109,6 +143,33 @@
         <button id="leadersBack" class="quiet">☰ Back to menu</button>
     </section>
 
+    <section id="me" hidden>
+        <h1>👤 My name and Elo</h1>
+        <form id="nameForm" class="card">
+            <label for="name">Your name</label><br>
+            <input id="name" maxlength="20" placeholder="Your name" autocomplete="off">
+            <button>Save name</button>
+            <p id="nameMsg" aria-live="polite"></p>
+            <small>Rude names and names that somebody else has cannot be used.</small>
+        </form>
+        <div class="card">
+            <h2>📈 How your Elo went</h2>
+            <p id="chartNote"></p>
+            <div id="chart"></div>
+            <p id="chartTip" aria-live="polite"></p>
+        </div>
+        <button id="meBack" class="quiet">☰ Back</button>
+    </section>
+
+    <section id="learn" hidden>
+        <h1>📖 How the pieces move</h1>
+        <div id="learnPieces"></div>
+        <p id="learnText" aria-live="polite"></p>
+        <div id="learnBoard"></div>
+        <p><small>The dots show where the piece can go. Click a dot to move it.<br>You win by checkmate: the other king is attacked and cannot escape.</small></p>
+        <button id="learnBack" class="quiet">☰ Back to menu</button>
+    </section>
+
     <section id="game" hidden>
         <div id="play">
             <div id="puzzleText" aria-live="polite" hidden></div>
@@ -131,7 +192,7 @@
                 <h2 id="onlineTitle">Play online</h2>
                 <p class="onlineCount" aria-live="polite"></p>
                 <p>Your rating: <b id="myElo"></b> Elo<br><small>Win: +16 (+25 against a higher rating) · lose: −5 (−10 against a lower rating)</small></p>
-                <div><input id="name" maxlength="20" placeholder="Your name" aria-label="Your name"></div>
+                <p>Your name: <b id="playingAs"></b> <button id="changeName" class="quiet">Change</button></p>
                 <div class="timer"><label>Timer: <select class="minutes"></select></label></div>
                 <div><button id="random">Find a player</button></div>
                 <div id="friendBox">
@@ -163,7 +224,13 @@
                 <h2>Moves</h2>
                 <p id="noMoves">No moves yet.</p>
                 <ol id="moves"></ol>
-                <button id="resign" class="quiet">Give up</button>
+                <div id="drawBox" hidden>
+                    <div id="drawText"></div>
+                    <button id="accept">Accept draw</button>
+                    <button id="decline" class="quiet">No</button>
+                </div>
+                <button id="draw" class="quiet">🤝 Offer draw</button>
+                <button id="resign" class="quiet">🏳️ Resign</button>
                 <button id="rematch" hidden>Play again</button>
             </div>
 
