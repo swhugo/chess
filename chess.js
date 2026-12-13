@@ -894,12 +894,21 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
         }
     }
 
+    let starting = false; // two quick clicks must not make two games
     async function start(name, body) {
+        if (starting) return;
+        starting = true;
         fail('');
+        const from = mode;
         try {
-            enter(await api(name, { ...body, id: myId() }));
+            const data = await api(name, { ...body, id: myId() });
+            if (mode === from) enter(data);
+            // gone back to the menu before a player was found: stop looking
+            else if (name === 'random') await api(data.names.w && data.names.b ? 'resign' : 'cancel', { code: data.code, token: data.token });
         } catch (error) {
             fail(message(error));
+        } finally {
+            starting = false;
         }
     }
 
@@ -937,7 +946,8 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
     });
     showElo();
     $('modeOnline').addEventListener('click', () => { versus = 'friend'; chooseMode('online'); });
-    $('modeRandom').addEventListener('click', () => { versus = 'random'; chooseMode('online'); });
+    // "Online" looks for a player at once; "Find a player" is for trying again, maybe with another timer
+    $('modeRandom').addEventListener('click', () => { versus = 'random'; chooseMode('online'); start('random', { minutes: chosenMinutes() }); });
     $('modeLeaders').addEventListener('click', showLeaders);
     $('leadersBack').addEventListener('click', () => chooseMode(''));
     $('modeBot').addEventListener('click', () => chooseMode('bot'));
