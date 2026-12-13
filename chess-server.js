@@ -1,29 +1,40 @@
-// The chess server on this computer: the leader board is a file, running games are kept in memory.
+// The chess server on this computer: the leader board and who was online are files, running games
+// are kept in memory.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { createLobby } = require('./chess-lobby');
 
 const FILE = process.env.CHESS_SCORES || path.join(__dirname, 'chess-scores.json');
-let players = {};
-try {
-    players = JSON.parse(fs.readFileSync(FILE, 'utf8'));
-} catch (error) {
-    // no file yet is fine; a broken one must not be overwritten
-    if (error.code !== 'ENOENT') throw error;
+const VISITS_FILE = process.env.CHESS_VISITS || path.join(__dirname, 'chess-visits.json');
+
+function load(file) {
+    try {
+        return JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch (error) {
+        // no file yet is fine; a broken one must not be overwritten
+        if (error.code !== 'ENOENT') throw error;
+        return {};
+    }
 }
+function save(file, data) {
+    try {
+        fs.writeFileSync(file, JSON.stringify(data));
+    } catch (error) {
+        console.error(`Could not save ${path.basename(file)}:`, error.message);
+    }
+}
+const players = load(FILE);
+const visits = load(VISITS_FILE);
 const action = createLobby({
     players,
     rooms: new Map(),
-    savePlayer: () => {
-        try {
-            fs.writeFileSync(FILE, JSON.stringify(players));
-        } catch (error) {
-            console.error('Could not save the leader board:', error.message);
-        }
-    },
+    visits,
+    savePlayer: () => save(FILE, players),
     saveRoom: () => {},
-    dropRoom: () => {}
+    dropRoom: () => {},
+    saveDay: () => save(VISITS_FILE, visits),
+    dropDay: () => {} // saved together with the new day
 });
 
 const send = (res, status, data) => {

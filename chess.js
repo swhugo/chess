@@ -445,16 +445,33 @@ ${f.mustache ? `<path d="M36 65 Q43 58 50 62 Q57 58 64 65 Q57 67 50 65 Q43 67 36
         // on the first page it is a button of its own, which also says if the server can't be reached
         $('onlineButton').textContent = text || '⚪ Cannot see who is online (no connection)';
     }
+    // how many were online, today and the days before (you are counted too)
+    function showVisits(days) {
+        $('visits').hidden = !days;
+        if (!days) return;
+        const players = n => (n === 1 ? '1 player' : `${n} players`);
+        const line = d => `${players(d.count)}, at most ${d.most} at once`;
+        const nameOf = d => (d.ago === 0 ? 'Today' : d.ago === 1 ? 'Yesterday'
+            : new Date(d.day + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short', timeZone: 'UTC' }));
+        $('visitsToday').textContent = `📅 Online today: ${line(days[0])}`;
+        $('visitsList').replaceChildren(...days.map(d => {
+            const li = document.createElement('li');
+            li.textContent = `${nameOf(d)}: ${line(d)}`;
+            return li;
+        }));
+    }
     async function imHere() {
         // a forgotten page in the background does not count, a running game does
         if (document.hidden && !me) return;
         const before = others;
+        let days;
         try {
-            others = (await api('online', { id: myId() })).others;
+            ({ others, days } = await api('online', { id: myId() }));
         } catch (error) {
             others = null; // no server, for example on GitHub Pages
         }
         showOnline();
+        showVisits(days);
         if (before !== others && state && state.open && !(state.names.w && state.names.b)) draw();
     }
     setInterval(imHere, 10000);

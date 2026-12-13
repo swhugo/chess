@@ -10,6 +10,7 @@ chess-lobby.js
 chess-names.js
 chess-scores.js
 chess-scores.json
+chess-visits.json
 worker.js
 wrangler.jsonc
 package.json

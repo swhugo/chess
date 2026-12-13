@@ -24,12 +24,17 @@ export class Lobby extends DurableObject {
             (await ctx.storage.list({ prefix: 'player:' })).forEach((value, key) => { players[key.slice(7)] = value; });
             const rooms = new Map();
             (await ctx.storage.list({ prefix: 'room:' })).forEach((room, key) => { rooms.set(key.slice(5), room); });
+            const visits = {};
+            (await ctx.storage.list({ prefix: 'day:' })).forEach((day, key) => { visits[key.slice(4)] = day; });
             this.action = lobby.createLobby({
                 players,
                 rooms,
+                visits,
                 savePlayer: id => { ctx.storage.put('player:' + id, players[id]); },
                 saveRoom: room => { ctx.storage.put('room:' + room.code, room); },
-                dropRoom: code => { ctx.storage.delete('room:' + code); }
+                dropRoom: code => { ctx.storage.delete('room:' + code); },
+                saveDay: day => { ctx.storage.put('day:' + day, visits[day]); },
+                dropDay: day => { ctx.storage.delete('day:' + day); }
             });
         });
     }

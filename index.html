@@ -37,6 +37,9 @@
         .square.check { background-image: radial-gradient(circle, #ff0000 0%, #e70000 30%, transparent 72%); }
         .square.target::after { content: ''; position: absolute; width: 28%; height: 28%; border-radius: 50%; background: rgba(20, 85, 30, .5); }
         .square.target.taken::after { width: 100%; height: 100%; background: radial-gradient(circle, transparent 66%, rgba(20, 85, 30, .45) 67%); }
+        #visits { width: min(100%, 460px); margin: 8px auto 0; }
+        #visits summary { cursor: pointer; }
+        #visits ul { list-style: none; padding: 0; margin: 6px 0; }
         .onlineCount { font-weight: 700; margin: 8px 0; }
         #eloBox { display: inline-block; font-size: 22px; padding: 8px 20px; border-radius: 10px; background: #262421; }
         #eloBox b { font-size: 30px; color: #ffd700; }
@@ -105,6 +108,10 @@
         <h1>♞ Chess</h1>
         <div id="eloBox">⭐ Your Elo: <b id="menuElo">100</b></div>
         <button id="onlineButton" class="quiet" aria-live="polite">Checking who is online …</button>
+        <details id="visits" hidden>
+            <summary id="visitsToday"></summary>
+            <ul id="visitsList"></ul>
+        </details>
         <button id="resume" hidden></button>
         <h2>Play</h2>
         <div class="menuGrid">

@@ -4,7 +4,7 @@ const Chess = require('./chess-rules');
 const { createScores, cleanId } = require('./chess-scores');
 
 // Returns action(name, body, ip) -> [status, answer]
-function createLobby({ players, rooms, savePlayer, saveRoom, dropRoom }) {
+function createLobby({ players, rooms, visits, savePlayer, saveRoom, dropRoom, saveDay, dropDay }) {
 const Scores = createScores(players, savePlayer);
 
     const MAX_ROOMS = 500;
@@ -84,6 +84,30 @@ const Scores = createScores(players, savePlayer);
 
     const seen = new Map(); // who has the page open: id -> last sign of life
 
+    // who was online, day by day (UTC): visits is { '2026-01-31': { ids: [short ids], most: 3 } },
+    // "most" is how many were there at the same time. One week is kept.
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const dayOf = time => new Date(time).toISOString().slice(0, 10);
+    function visit(id, now) {
+        if (!id) return;
+        const today = dayOf(now);
+        const day = visits[today] || { ids: [], most: 0 };
+        const short = id.slice(0, 12); // enough to tell players apart, useless for playing as them
+        const isNew = !day.ids.includes(short) && day.ids.length < 5000;
+        if (!isNew && seen.size <= day.most) return;
+        visits[today] = { ids: isNew ? [...day.ids, short] : day.ids, most: Math.max(day.most, seen.size) };
+        saveDay(today);
+        Object.keys(visits).filter(old => old < dayOf(now - 6 * DAY_MS)).forEach(old => {
+            delete visits[old];
+            dropDay(old);
+        });
+    }
+    // newest first: today and the six days before, as far as anybody was there
+    const week = now => [0, 1, 2, 3, 4, 5, 6]
+        .map(ago => ({ ago, day: dayOf(now - ago * DAY_MS) }))
+        .filter(d => d.ago === 0 || visits[d.day])
+        .map(d => ({ ...d, count: visits[d.day] ? visits[d.day].ids.length : 0, most: visits[d.day] ? visits[d.day].most : 0 }));
+
     function view(room, color) {
         const g = room.game;
         return {
@@ -101,12 +125,13 @@ const Scores = createScores(players, savePlayer);
 
     function action(name, body, ip) {
         const id = cleanId(body.id);
-        // every open page says "I am here"; the answer is how many others are
+        // every open page says "I am here"; the answer is how many others are, and how many were each day
         if (name === 'online') {
             const now = Date.now();
             if (id) seen.set(id, now);
             seen.forEach((time, other) => { if (now - time > 25000) seen.delete(other); });
-            return [200, { others: seen.size - (seen.has(id) ? 1 : 0) }];
+            visit(id, now);
+            return [200, { others: seen.size - (seen.has(id) ? 1 : 0), days: week(now) }];
         }
         // a running game of this player, to go back to it after leaving the page
         if (name === 'mine') {
