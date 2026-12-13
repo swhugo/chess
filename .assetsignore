@@ -1,0 +1,15 @@
+# Cloudflare hands out the game, but not the server's own files
+.git
+.gitignore
+.assetsignore
+.wrangler
+node_modules
+server.js
+chess-server.js
+chess-lobby.js
+chess-scores.js
+chess-scores.json
+worker.js
+wrangler.jsonc
+package.json
+README.md

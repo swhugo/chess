@@ -1,0 +1,9 @@
+// How Cloudflare runs the game (the name must be the same as the project's name there)
+{
+    "name": "chess",
+    "main": "worker.js",
+    "compatibility_date": "2026-09-01",
+    "assets": { "directory": "./", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+    "durable_objects": { "bindings": [{ "name": "LOBBY", "class_name": "Lobby" }] },
+    "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Lobby"] }]
+}
