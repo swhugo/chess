@@ -3,21 +3,25 @@
    To add a new app, add it to APPS below and copy this file into all the apps again. */
 (function () {
     var APPS = [
-        { name: 'Math trainer', folder: 'mathe', icon: '🧮', port: 3000, text: 'Maths, flags, planes and more' },
-        { name: 'Chess', folder: 'chess', icon: '♟️', port: 3001, text: 'Play with friends, bots and puzzles' },
-        { name: 'Flight simulator', folder: 'flightsim', icon: '✈️', port: 3002, text: 'Fly a 3D plane' },
-        { name: 'Norden', folder: 'norden', icon: '🦌', port: 3003, text: 'Learn Swedish, Norwegian, Danish and Finnish' }
+        { id: 'mathe', online: '', name: 'Math trainer', folder: 'mathe', icon: '🧮', port: 3000, text: 'Maths, flags, planes and more' },
+        { id: 'chess', online: '', name: 'Chess', folder: 'chess', icon: '♟️', port: 3001, text: 'Play with friends, bots and puzzles' },
+        { id: 'flightsim', online: '', name: 'Flight simulator', folder: 'flightsim', icon: '✈️', port: 3002, text: 'Fly a 3D plane' },
+        { id: 'norden', online: '', name: 'Norden', folder: 'norden', icon: '🦌', port: 3003, text: 'Learn Swedish, Norwegian, Danish and Finnish' }
     ];
 
     // The links point to the other apps on this computer or in your Wi-Fi (same address, other port).
-    // Online (for example on Cloudflare) the apps live at other addresses, so the button hides itself there.
-    var host = location.hostname;
-    var local = host === 'localhost' || /^127\./.test(host) || /^192\.168\./.test(host) || /^10\./.test(host) ||
-        /^172\.(1[6-9]|2\d|3[01])\./.test(host) || /\.local$/.test(host);
-    if (!local) return;
+    // A page opened straight from the folder (file://) counts as "on this computer".
+    // Online (for example on Cloudflare) the apps live at other addresses: put them into "online" above.
+    var script = document.currentScript;
+    var fileMode = location.protocol === 'file:';
+    var host = fileMode ? 'localhost' : location.hostname;
+    var proto = fileMode ? 'http:' : location.protocol;
+    var local = fileMode || host === 'localhost' || /^127\./.test(host) || /^192\.168\./.test(host) || /^10\./.test(host) ||
+        /^172\.(1[6-9]|2\d|3[01])\./.test(host) || /\.local$/.test(host) || /^[^.]+$/.test(host);
 
-    var here = String(location.port || (location.protocol === 'https:' ? 443 : 80));
-    var pos = (document.currentScript && document.currentScript.dataset.pos) || 'bottom-left';
+    var me = script && script.dataset.app;
+    var here = String(location.port || (proto === 'https:' ? 443 : 80));
+    var pos = (script && script.dataset.pos) || 'bottom-left';
 
     var css = document.createElement('style');
     css.textContent =
@@ -60,16 +64,18 @@
     panel.appendChild(el('p', '', 'Open one of the other apps.'));
     var items = [];
     APPS.forEach(function (app) {
-        var isHere = String(app.port) === here;
+        var isHere = me ? app.id === me : (local && String(app.port) === here);
         var item = el(isHere ? 'div' : 'a', 'oa-item' + (isHere ? ' here' : ''));
-        if (!isHere) item.href = location.protocol + '//' + host + ':' + app.port + '/';
+        var url = local ? proto + '//' + host + ':' + app.port + '/' : app.online;
+        if (!isHere && url) item.href = url;
         item.appendChild(el('span', 'oa-i', app.icon));
         var txt = el('span');
         txt.appendChild(el('b', '', app.name));
         txt.appendChild(el('small', '', app.text));
         item.appendChild(txt);
         if (isHere) item.appendChild(el('span', 'oa-tag', 'You are here'));
-        else { var st = el('span', 'oa-st wait', 'Checking …'); txt.appendChild(st); items.push({ app: app, item: item, st: st }); }
+        else if (!url) { item.classList.add('off'); txt.appendChild(el('span', 'oa-st off', 'Not online yet. It works when the apps run on your computer.')); }
+        else { var st = el('span', 'oa-st wait', local ? 'Checking …' : ''); txt.appendChild(st); if (local) items.push({ app: app, item: item, st: st }); }
         panel.appendChild(item);
     });
     var close = el('button', 'oa-close', 'Close');
@@ -81,7 +87,7 @@
     function isRunning(port) {
         var ctl = window.AbortController ? new AbortController() : null;
         var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 1500);
-        return fetch(location.protocol + '//' + host + ':' + port + '/', { mode: 'no-cors', cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+        return fetch(proto + '//' + host + ':' + port + '/', { mode: 'no-cors', cache: 'no-store', signal: ctl ? ctl.signal : undefined })
             .then(function () { clearTimeout(timer); return true; }, function () { clearTimeout(timer); return false; });
     }
     function checkAll() {
