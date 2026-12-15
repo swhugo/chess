@@ -6,7 +6,8 @@
         { id: 'mathe', online: '', name: 'Math trainer', folder: 'mathe', icon: '🧮', port: 3000, text: 'Maths, flags, planes and more' },
         { id: 'chess', online: '', name: 'Chess', folder: 'chess', icon: '♟️', port: 3001, text: 'Play with friends, bots and puzzles' },
         { id: 'flightsim', online: '', name: 'Flight simulator', folder: 'flightsim', icon: '✈️', port: 3002, text: 'Fly a 3D plane' },
-        { id: 'norden', online: '', name: 'Norden', folder: 'norden', icon: '🦌', port: 3003, text: 'Learn Swedish, Norwegian, Danish and Finnish' }
+        { id: 'norden', online: '', name: 'Norden', folder: 'norden', icon: '🦌', port: 3003, text: 'Learn Swedish, Norwegian, Danish and Finnish' },
+        { id: 'geo', online: '', name: 'Geo Guess', folder: 'geo', icon: '🌍', port: 3004, text: 'Guess where in the world a picture was taken' }
     ];
 
     // The links point to the other apps on this computer or in your Wi-Fi (same address, other port).
