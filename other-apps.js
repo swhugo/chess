@@ -1,0 +1,85 @@
+/* "Other apps": a small button that opens a list with links to all the other apps.
+   The very same file is copied into every app, so each app can open every other app.
+   To add a new app, add it to APPS below and copy this file into all the apps again. */
+(function () {
+    var APPS = [
+        { name: 'Math trainer', icon: '🧮', port: 3000, text: 'Maths, flags, planes and more' },
+        { name: 'Chess', icon: '♟️', port: 3001, text: 'Play with friends, bots and puzzles' },
+        { name: 'Flight simulator', icon: '✈️', port: 3002, text: 'Fly a 3D plane' },
+        { name: 'Norden', icon: '🦌', port: 3003, text: 'Learn Swedish, Norwegian, Danish and Finnish' }
+    ];
+
+    // The links point to the other apps on this computer or in your Wi-Fi (same address, other port).
+    // Online (for example on Cloudflare) the apps live at other addresses, so the button hides itself there.
+    var host = location.hostname;
+    var local = host === 'localhost' || /^127\./.test(host) || /^192\.168\./.test(host) || /^10\./.test(host) ||
+        /^172\.(1[6-9]|2\d|3[01])\./.test(host) || /\.local$/.test(host);
+    if (!local) return;
+
+    var here = String(location.port || (location.protocol === 'https:' ? 443 : 80));
+    var pos = (document.currentScript && document.currentScript.dataset.pos) || 'bottom-left';
+
+    var css = document.createElement('style');
+    css.textContent =
+        '.oa-btn{position:fixed;z-index:2147483000;' + (pos.indexOf('top') === 0 ? 'top' : 'bottom') + ':12px;' + (pos.indexOf('right') > -1 ? 'right' : 'left') + ':12px;' +
+        'display:flex;align-items:center;gap:6px;padding:8px 12px;border:2px solid rgba(0,0,0,.18);border-bottom-width:4px;border-radius:14px;' +
+        'background:#fff;color:#1f2a37;font:700 14px system-ui,"Segoe UI",sans-serif;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.18)}' +
+        '.oa-btn:hover{background:#f1f6fd}' +
+        '.oa-back{position:fixed;inset:0;z-index:2147483001;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px}' +
+        '.oa-back[hidden]{display:none}' +
+        '.oa-panel{width:min(420px,100%);max-height:90vh;overflow:auto;background:#fff;color:#1f2a37;border-radius:20px;padding:18px;font-family:system-ui,"Segoe UI",sans-serif;box-shadow:0 20px 60px rgba(0,0,0,.35)}' +
+        '.oa-panel h2{margin:0 0 4px;font-size:20px}.oa-panel p{margin:0 0 12px;color:#6b7a8c;font-size:14px}' +
+        '.oa-item{display:flex;align-items:center;gap:12px;padding:10px 12px;margin-bottom:8px;border:2px solid #dbe3ed;border-bottom-width:4px;border-radius:14px;color:inherit;text-decoration:none}' +
+        'a.oa-item:hover{background:#eaf1fd;border-color:#2f6fdb}' +
+        '.oa-item.here{background:#e6f6eb;border-color:#3aa65a}' +
+        '.oa-item .oa-i{font-size:30px;width:38px;text-align:center}.oa-item b{display:block}.oa-item small{color:#6b7a8c}' +
+        '.oa-item .oa-tag{margin-left:auto;font-size:12px;font-weight:700;color:#2a7d42}' +
+        '.oa-close{display:block;width:100%;margin-top:4px;padding:10px;border:2px solid #dbe3ed;border-bottom-width:4px;border-radius:14px;background:#fff;font:700 14px system-ui,sans-serif;cursor:pointer}' +
+        '@media print{.oa-btn,.oa-back{display:none}}';
+    document.head.appendChild(css);
+
+    function el(tag, cls, text) {
+        var e = document.createElement(tag);
+        if (cls) e.className = cls;
+        if (text) e.textContent = text;
+        return e;
+    }
+
+    var btn = el('button', 'oa-btn', '🧩 Other apps');
+    btn.type = 'button';
+    btn.setAttribute('aria-haspopup', 'dialog');
+
+    var back = el('div', 'oa-back');
+    back.hidden = true;
+    var panel = el('div', 'oa-panel');
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', 'Other apps');
+    panel.appendChild(el('h2', '', 'Other apps'));
+    panel.appendChild(el('p', '', 'Open one of the other apps.'));
+    APPS.forEach(function (app) {
+        var isHere = String(app.port) === here;
+        var item = el(isHere ? 'div' : 'a', 'oa-item' + (isHere ? ' here' : ''));
+        if (!isHere) item.href = location.protocol + '//' + host + ':' + app.port + '/';
+        item.appendChild(el('span', 'oa-i', app.icon));
+        var txt = el('span');
+        txt.appendChild(el('b', '', app.name));
+        txt.appendChild(el('small', '', app.text));
+        item.appendChild(txt);
+        if (isHere) item.appendChild(el('span', 'oa-tag', 'You are here'));
+        panel.appendChild(item);
+    });
+    var close = el('button', 'oa-close', 'Close');
+    close.type = 'button';
+    panel.appendChild(close);
+    back.appendChild(panel);
+
+    function open() { back.hidden = false; btn.setAttribute('aria-expanded', 'true'); btn.blur(); }
+    function shut() { back.hidden = true; btn.setAttribute('aria-expanded', 'false'); }
+    btn.addEventListener('click', open);
+    close.addEventListener('click', shut);
+    back.addEventListener('click', function (e) { if (e.target === back) shut(); });
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !back.hidden) shut(); });
+
+    function mount() { document.body.appendChild(btn); document.body.appendChild(back); }
+    if (document.body) mount(); else document.addEventListener('DOMContentLoaded', mount);
+})();
