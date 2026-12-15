@@ -3,10 +3,10 @@
    To add a new app, add it to APPS below and copy this file into all the apps again. */
 (function () {
     var APPS = [
-        { name: 'Math trainer', icon: '🧮', port: 3000, text: 'Maths, flags, planes and more' },
-        { name: 'Chess', icon: '♟️', port: 3001, text: 'Play with friends, bots and puzzles' },
-        { name: 'Flight simulator', icon: '✈️', port: 3002, text: 'Fly a 3D plane' },
-        { name: 'Norden', icon: '🦌', port: 3003, text: 'Learn Swedish, Norwegian, Danish and Finnish' }
+        { name: 'Math trainer', folder: 'mathe', icon: '🧮', port: 3000, text: 'Maths, flags, planes and more' },
+        { name: 'Chess', folder: 'chess', icon: '♟️', port: 3001, text: 'Play with friends, bots and puzzles' },
+        { name: 'Flight simulator', folder: 'flightsim', icon: '✈️', port: 3002, text: 'Fly a 3D plane' },
+        { name: 'Norden', folder: 'norden', icon: '🦌', port: 3003, text: 'Learn Swedish, Norwegian, Danish and Finnish' }
     ];
 
     // The links point to the other apps on this computer or in your Wi-Fi (same address, other port).
@@ -34,6 +34,8 @@
         '.oa-item.here{background:#e6f6eb;border-color:#3aa65a}' +
         '.oa-item .oa-i{font-size:30px;width:38px;text-align:center}.oa-item b{display:block}.oa-item small{color:#6b7a8c}' +
         '.oa-item .oa-tag{margin-left:auto;font-size:12px;font-weight:700;color:#2a7d42}' +
+        '.oa-item .oa-st{display:block;font-size:12px;font-weight:700;margin-top:2px}.oa-st.on{color:#2a7d42}.oa-st.off{color:#b3363a}.oa-st.wait{color:#6b7a8c}' +
+        '.oa-item.off{background:#fdf1f1;border-color:#f0c2c4}' +
         '.oa-close{display:block;width:100%;margin-top:4px;padding:10px;border:2px solid #dbe3ed;border-bottom-width:4px;border-radius:14px;background:#fff;font:700 14px system-ui,sans-serif;cursor:pointer}' +
         '@media print{.oa-btn,.oa-back{display:none}}';
     document.head.appendChild(css);
@@ -56,6 +58,7 @@
     panel.setAttribute('aria-label', 'Other apps');
     panel.appendChild(el('h2', '', 'Other apps'));
     panel.appendChild(el('p', '', 'Open one of the other apps.'));
+    var items = [];
     APPS.forEach(function (app) {
         var isHere = String(app.port) === here;
         var item = el(isHere ? 'div' : 'a', 'oa-item' + (isHere ? ' here' : ''));
@@ -66,6 +69,7 @@
         txt.appendChild(el('small', '', app.text));
         item.appendChild(txt);
         if (isHere) item.appendChild(el('span', 'oa-tag', 'You are here'));
+        else { var st = el('span', 'oa-st wait', 'Checking …'); txt.appendChild(st); items.push({ app: app, item: item, st: st }); }
         panel.appendChild(item);
     });
     var close = el('button', 'oa-close', 'Close');
@@ -73,7 +77,24 @@
     panel.appendChild(close);
     back.appendChild(panel);
 
-    function open() { back.hidden = false; btn.setAttribute('aria-expanded', 'true'); btn.blur(); }
+    // Every app has its own server: a link only works while the server of the other app is running.
+    function isRunning(port) {
+        var ctl = window.AbortController ? new AbortController() : null;
+        var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 1500);
+        return fetch(location.protocol + '//' + host + ':' + port + '/', { mode: 'no-cors', cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+            .then(function () { clearTimeout(timer); return true; }, function () { clearTimeout(timer); return false; });
+    }
+    function checkAll() {
+        items.forEach(function (x) {
+            x.st.className = 'oa-st wait'; x.st.textContent = 'Checking …'; x.item.classList.remove('off');
+            isRunning(x.app.port).then(function (up) {
+                x.st.className = 'oa-st ' + (up ? 'on' : 'off');
+                x.st.textContent = up ? '● Running' : '● Not running. Start it: double-click start-all-apps.bat, or run npm start in the folder “' + x.app.folder + '”.';
+                x.item.classList.toggle('off', !up);
+            });
+        });
+    }
+    function open() { checkAll(); back.hidden = false; btn.setAttribute('aria-expanded', 'true'); btn.blur(); }
     function shut() { back.hidden = true; btn.setAttribute('aria-expanded', 'false'); }
     btn.addEventListener('click', open);
     close.addEventListener('click', shut);
